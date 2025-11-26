@@ -1,0 +1,87 @@
+stages:
+  - preprocess
+  - build
+  - deploy
+
+variables:
+  NODE_IMAGE: node:24-slim
+  CI_NODE_JS_CACHE: node_modules/
+
+cache:
+  key: ${CI_COMMIT_REF_SLUG}
+  paths:
+    - node_modules/
+
+install_dependencies:
+  stage: preprocess
+  image: $NODE_IMAGE
+  script:
+    - npm ci
+  artifacts:
+    paths:
+      - node_modules/
+    expire_in: 1 hour
+  rules:
+    - when: always
+
+lint_code:
+  stage: preprocess
+  image: $NODE_IMAGE
+  before_script:
+    - npm ci
+  script:
+    - npm run lint
+  allow_failure: false
+
+run_tests:
+  stage: preprocess
+  image: $NODE_IMAGE
+  before_script:
+    - npm ci
+  script:
+    - npm run test
+  artifacts:
+    reports:
+      junit: test-results.xml
+  allow_failure: false
+
+check_audit:
+  stage: preprocess
+  image: $NODE_IMAGE
+  before_script:
+    - npm ci
+  script:
+    - echo "Running npm audit (this job SHOULD fail if there are known vulnerabilities)"
+    - npm audit --audit-level=moderate
+  allow_failure: false
+
+build_project:
+  stage: build
+  image: $NODE_IMAGE
+  before_script:
+    - npm ci
+  script:
+    - npm run build
+  artifacts:
+    paths:
+      - dist/
+    expire_in: 1 week
+  needs:
+    - job: run_tests
+      artifacts: true
+
+deploy_artifact:
+  stage: deploy
+  image: alpine:latest
+  needs:
+    - job: build_project
+      artifacts: true
+  script:
+    - mkdir -p public
+    - cp -r dist/* public/ || true
+  artifacts:
+    paths:
+      - public/
+  only:
+    - main
+  when: manual
